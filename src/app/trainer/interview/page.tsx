@@ -2,12 +2,20 @@
 
 import * as React from "react";
 import { useRouter } from "next/navigation";
-import { Briefcase, FileText, Play, Sparkles } from "lucide-react";
+import {
+  AlertCircle,
+  Briefcase,
+  FileText,
+  Loader2,
+  Play,
+  Sparkles,
+} from "lucide-react";
 import {
   INTERVIEW_DIRECTIONS,
   INTERVIEW_FORMATS,
   INTERVIEW_LEVELS,
 } from "@/lib/constants";
+import { startTrainingSession } from "@/lib/start-session";
 import { cn } from "@/lib/utils";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -33,6 +41,8 @@ export default function InterviewTrainerPage() {
   const [level, setLevel] = React.useState<string>("middle");
   const [formatId, setFormatId] = React.useState<string>("simulation");
   const [jobText, setJobText] = React.useState("");
+  const [isStarting, setIsStarting] = React.useState(false);
+  const [error, setError] = React.useState<string | null>(null);
 
   const activeDirection =
     INTERVIEW_DIRECTIONS.find((d) => d.id === directionId) ??
@@ -49,14 +59,34 @@ export default function InterviewTrainerPage() {
   const activeFormat =
     INTERVIEW_FORMATS.find((f) => f.id === formatId) ?? INTERVIEW_FORMATS[0];
 
-  const handleStart = () => {
-    const params = new URLSearchParams({
-      direction: "interview",
-      format: formatId,
-      level,
-      spec: mode === "vacancy" ? "По описанию вакансии" : specialization,
-    });
-    router.push(`/trainer/session/interview-preview?${params.toString()}`);
+  const handleStart = async () => {
+    setError(null);
+    if (mode === "vacancy" && jobText.trim().length < 20) {
+      setError("Вставьте описание вакансии (минимум 20 символов).");
+      return;
+    }
+
+    setIsStarting(true);
+    try {
+      const sessionId = await startTrainingSession({
+        direction: "INTERVIEW",
+        format: formatId,
+        specialization:
+          mode === "vacancy" ? "По описанию вакансии" : specialization,
+        difficulty: level,
+        customScenario:
+          mode === "vacancy"
+            ? { jobDescription: jobText.trim() }
+            : null,
+      });
+
+      router.push(`/trainer/session/${sessionId}`);
+    } catch (err) {
+      setError(
+        err instanceof Error ? err.message : "Не удалось начать собеседование"
+      );
+      setIsStarting(false);
+    }
   };
 
   return (
@@ -65,7 +95,10 @@ export default function InterviewTrainerPage() {
         <div className="flex flex-wrap items-center justify-between gap-3">
           <Tabs
             value={mode}
-            onChange={setMode}
+            onChange={(val) => {
+              setMode(val);
+              setError(null);
+            }}
             options={[
               { id: "params", label: "По параметрам" },
               { id: "vacancy", label: "По описанию вакансии" },
@@ -148,15 +181,15 @@ export default function InterviewTrainerPage() {
                 onChange={(e) => setJobText(e.target.value)}
               />
               <div className="rounded-xl border border-line bg-subtle/50 p-3.5 text-xs text-muted">
-                {jobText.trim().length > 20 ? (
+                {jobText.trim().length >= 20 ? (
                   <div className="space-y-1 text-ink">
                     <div className="font-semibold text-accent">
                       Предпросмотр анализа вакансии:
                     </div>
                     <p>
-                      Обнаружен текст объёмом {jobText.trim().length} символов.
-                      Сессия сфокусируется на ключевых требованиях и
-                      практических сценариях из описания.
+                      Получен текст ({jobText.trim().length} симв.). AI
+                      проанализирует требования и сгенерирует вопросы под эту
+                      вакансию.
                     </p>
                   </div>
                 ) : (
@@ -246,9 +279,30 @@ export default function InterviewTrainerPage() {
               </ul>
             </div>
 
-            <Button size="lg" className="w-full" onClick={handleStart}>
-              <Play className="h-4 w-4" />
-              <span>Начать собеседование</span>
+            {error && (
+              <div className="flex items-start gap-2 rounded-xl border border-danger/30 bg-red-500/10 p-3 text-xs text-danger">
+                <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" />
+                <span>{error}</span>
+              </div>
+            )}
+
+            <Button
+              size="lg"
+              className="w-full"
+              disabled={isStarting}
+              onClick={handleStart}
+            >
+              {isStarting ? (
+                <>
+                  <Loader2 className="h-4 w-4 animate-spin" />
+                  <span>AI готовит интервью...</span>
+                </>
+              ) : (
+                <>
+                  <Play className="h-4 w-4" />
+                  <span>Начать собеседование</span>
+                </>
+              )}
             </Button>
           </CardContent>
         </Card>

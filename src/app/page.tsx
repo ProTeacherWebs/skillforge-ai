@@ -1,15 +1,22 @@
+"use client";
+
+import * as React from "react";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import {
+  AlertCircle,
   ArrowRight,
   Award,
   Briefcase,
   Flame,
+  Loader2,
   MessageSquareText,
   RotateCcw,
   Target,
   Timer,
   TrendingUp,
 } from "lucide-react";
+import { startTrainingSession } from "@/lib/start-session";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import {
@@ -20,65 +27,120 @@ import {
   CardTitle,
 } from "@/components/ui/card";
 import { Progress } from "@/components/ui/progress";
-import { ProgressChart } from "@/components/dashboard/progress-chart";
+import {
+  ProgressChart,
+  type ProgressPoint,
+} from "@/components/dashboard/progress-chart";
 
-const KPI_ITEMS = [
-  {
-    label: "Средний балл",
-    value: "84 / 100",
-    delta: "+7 за неделю",
-    icon: Award,
-  },
-  {
-    label: "Пройдено сессий",
-    value: "24",
-    delta: "14 продажи · 10 интервью",
-    icon: Target,
-  },
-  {
-    label: "Адаптивный уровень",
-    value: "Middle+",
-    delta: "Автоповышение активно",
-    icon: TrendingUp,
-  },
-  {
-    label: "Серия тренировок",
-    value: "6 дней",
-    delta: "Рекорд: 11 дней",
-    icon: Flame,
-  },
-];
+interface WeakTopicItem {
+  id: string;
+  topic: string;
+  area: string;
+  score: number;
+  direction: "SALES" | "INTERVIEW";
+  format: string;
+  methodology: string | null;
+  sphere: string | null;
+  specialization: string | null;
+}
 
-const WEAK_TOPICS = [
-  {
-    id: "objection-price",
-    topic: "Отработка возражения «Дорого» по методике FAB",
-    area: "Продажи",
-    score: 58,
-    href: "/trainer/session/retry-fab?direction=sales&methodology=FAB&format=objections",
-  },
-  {
-    id: "pastor-story",
-    topic: "Этап трансформации в методике PASTOR",
-    area: "Копирайтинг",
-    score: 64,
-    href: "/trainer/session/retry-pastor?direction=sales&methodology=PASTOR&format=copywriting",
-  },
-  {
-    id: "system-design-cache",
-    topic: "Поиск ошибок в стратегии кэширования и БД",
-    area: "Собеседования",
-    score: 61,
-    href: "/trainer/session/retry-bugfix?direction=interview&format=bug_fix",
-  },
-];
+interface AnalyticsResponse {
+  averageScore: number | null;
+  totalSessions: number;
+  completedSessions: number;
+  salesCount: number;
+  interviewCount: number;
+  currentLevel: string;
+  streakDays: number;
+  chartData: ProgressPoint[];
+  weakTopics: WeakTopicItem[];
+}
 
 export default function DashboardPage() {
+  const router = useRouter();
+  const [analytics, setAnalytics] = React.useState<AnalyticsResponse | null>(
+    null
+  );
+  const [loading, setLoading] = React.useState(true);
+  const [retryingId, setRetryingId] = React.useState<string | null>(null);
+  const [retryError, setRetryError] = React.useState<string | null>(null);
+
+  React.useEffect(() => {
+    fetch("/api/analytics")
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data: AnalyticsResponse | null) => {
+        if (data) setAnalytics(data);
+      })
+      .catch(() => {})
+      .finally(() => setLoading(false));
+  }, []);
+
+  const handleRetryWeakTopic = async (item: WeakTopicItem) => {
+    setRetryError(null);
+    setRetryingId(item.id);
+    try {
+      const sessionId = await startTrainingSession({
+        direction: item.direction,
+        format: item.format,
+        methodology: item.methodology,
+        sphere: item.sphere,
+        specialization: item.specialization,
+        difficulty: analytics?.currentLevel ?? "intermediate",
+        customScenario: {
+          context: `Работа над ошибками по слабой теме: «${item.topic}». Удели особое внимание пробелам из прошлой сессии.`,
+        },
+      });
+      router.push(`/trainer/session/${sessionId}`);
+    } catch (err) {
+      setRetryError(
+        err instanceof Error ? err.message : "Не удалось запустить повторение"
+      );
+      setRetryingId(null);
+    }
+  };
+
+  const kpiItems = [
+    {
+      label: "Средний балл",
+      value:
+        analytics?.averageScore !== null &&
+        analytics?.averageScore !== undefined
+          ? `${analytics.averageScore} / 100`
+          : "— / 100",
+      delta:
+        analytics && analytics.completedSessions > 0
+          ? `На основе ${analytics.completedSessions} оценённых сессий`
+          : "Завершите первую тренировку",
+      icon: Award,
+    },
+    {
+      label: "Пройдено сессий",
+      value: String(analytics?.totalSessions ?? 0),
+      delta: `${analytics?.salesCount ?? 0} продажи · ${analytics?.interviewCount ?? 0} интервью`,
+      icon: Target,
+    },
+    {
+      label: "Адаптивный уровень",
+      value: (analytics?.currentLevel ?? "middle").toUpperCase(),
+      delta: "Автокоррекция по среднему баллу",
+      icon: TrendingUp,
+    },
+    {
+      label: "Серия тренировок",
+      value: `${analytics?.streakDays ?? 0} дн.`,
+      delta:
+        analytics && analytics.streakDays > 0
+          ? "Регулярная практика активна"
+          : "Начните серию сегодня",
+      icon: Flame,
+    },
+  ];
+
   return (
     <div className="space-y-6">
       {/* KPI карточки */}
       <section className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
-        {KPI_ITEMS.map((item) => {
+        {kpiItems.map((item) => {
           const Icon = item.icon;
           return (
             <Card key={item.label} className="p-5">
@@ -91,7 +153,7 @@ export default function DashboardPage() {
                 </div>
               </div>
               <div className="mt-3 font-mono text-2xl font-bold tracking-tight text-ink">
-                {item.value}
+                {loading ? "..." : item.value}
               </div>
               <div className="mt-1 text-xs text-muted">{item.delta}</div>
             </Card>
@@ -181,7 +243,7 @@ export default function DashboardPage() {
             <div>
               <CardTitle>Динамика результатов (0–100)</CardTitle>
               <CardDescription>
-                Прогресс по обоим направлениям за последние 7 дней
+                Реальная статистика завершённых тренировок из Neon БД
               </CardDescription>
             </div>
             <div className="hidden sm:flex items-center gap-4 text-xs text-muted">
@@ -196,7 +258,7 @@ export default function DashboardPage() {
             </div>
           </CardHeader>
           <CardContent>
-            <ProgressChart />
+            <ProgressChart data={analytics?.chartData ?? []} />
           </CardContent>
         </Card>
 
@@ -204,43 +266,67 @@ export default function DashboardPage() {
           <CardHeader>
             <CardTitle>Работа над ошибками</CardTitle>
             <CardDescription>
-              Темы с наименьшим баллом — рекомендуем повторить
+              Темы с баллом ниже 80 — нажмите «Повторить» для закрепления
             </CardDescription>
           </CardHeader>
           <CardContent className="space-y-4">
-            {WEAK_TOPICS.map((item) => (
-              <div
-                key={item.id}
-                className="rounded-xl border border-line bg-subtle/40 p-3.5"
-              >
-                <div className="flex items-start justify-between gap-2">
-                  <div>
-                    <Badge variant="outline" className="mb-1.5 text-[11px]">
-                      {item.area}
-                    </Badge>
-                    <div className="text-sm font-medium text-ink">
-                      {item.topic}
-                    </div>
-                  </div>
-                  <span className="font-mono text-sm font-semibold text-warm">
-                    {item.score}%
-                  </span>
-                </div>
-                <Progress
-                  value={item.score}
-                  className="mt-2.5"
-                  indicatorClassName="bg-warm"
-                />
-                <div className="mt-3 flex justify-end">
-                  <Link href={item.href}>
-                    <Button size="sm" variant="ghost" className="h-7 px-2.5">
-                      <RotateCcw className="h-3.5 w-3.5" />
-                      <span>Повторить</span>
-                    </Button>
-                  </Link>
-                </div>
+            {retryError && (
+              <div className="flex items-start gap-2 rounded-xl border border-danger/30 bg-red-500/10 p-3 text-xs text-danger">
+                <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" />
+                <span>{retryError}</span>
               </div>
-            ))}
+            )}
+
+            {!loading && (!analytics || analytics.weakTopics.length === 0) ? (
+              <div className="rounded-xl border border-dashed border-line bg-subtle/30 p-5 text-center text-xs text-muted">
+                Слабые темы появятся автоматически после оценки тренировок с
+                результатом ниже 80/100.
+              </div>
+            ) : (
+              analytics?.weakTopics.map((item) => (
+                <div
+                  key={item.id}
+                  className="rounded-xl border border-line bg-subtle/40 p-3.5"
+                >
+                  <div className="flex items-start justify-between gap-2">
+                    <div>
+                      <Badge variant="outline" className="mb-1.5 text-[11px]">
+                        {item.area}
+                      </Badge>
+                      <div className="text-sm font-medium text-ink">
+                        {item.topic}
+                      </div>
+                    </div>
+                    <span className="font-mono text-sm font-semibold text-warm">
+                      {item.score}%
+                    </span>
+                  </div>
+                  <Progress
+                    value={item.score}
+                    className="mt-2.5"
+                    indicatorClassName="bg-warm"
+                  />
+                  <div className="mt-3 flex justify-end">
+                    <Button
+                      size="sm"
+                      variant="ghost"
+                      className="h-7 px-2.5"
+                      disabled={retryingId !== null}
+                      onClick={() => handleRetryWeakTopic(item)}
+                    >
+                      {retryingId === item.id ? (
+                        <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                      ) : (
+                        <RotateCcw className="h-3.5 w-3.5" />
+                      )}
+                      <span>
+                        {retryingId === item.id ? "Запуск..." : "Повторить"}
+                      </span>
+                    </Button>
+                  </div>
+                </div>
+              ))
+            )}
           </CardContent>
         </Card>
       </section>

@@ -2,70 +2,43 @@
 
 import * as React from "react";
 import Link from "next/link";
-import { ArrowUpRight, Calendar, Filter } from "lucide-react";
+import { ArrowUpRight, Calendar, Filter, Loader2 } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { Tabs } from "@/components/ui/tabs";
 
-interface HistoryItem {
+interface SessionRow {
   id: string;
-  direction: "sales" | "interview";
-  title: string;
-  formatLabel: string;
-  meta: string;
-  score: number;
-  date: string;
-  href: string;
+  direction: "SALES" | "INTERVIEW";
+  format: string;
+  methodology: string | null;
+  sphere: string | null;
+  specialization: string | null;
+  difficulty: string;
+  clientPersona: string | null;
+  isExamMode: boolean;
+  status: "ACTIVE" | "COMPLETED";
+  score: number | null;
+  createdAt: string;
 }
-
-const MOCK_HISTORY: HistoryItem[] = [
-  {
-    id: "sess-104",
-    direction: "sales",
-    title: "Отработка возражений по методике PAS",
-    formatLabel: "Отработка возражений",
-    meta: "B2B SaaS · Скептичный клиент",
-    score: 88,
-    date: "Сегодня, 14:20",
-    href: "/trainer/session/sess-104?direction=sales&methodology=PAS&format=objections&view=evaluation",
-  },
-  {
-    id: "sess-103",
-    direction: "interview",
-    title: "Frontend (React / Next.js) — Middle",
-    formatLabel: "Симуляция собеседования",
-    meta: "Разработка ПО · Уточняющие вопросы",
-    score: 81,
-    date: "Вчера, 19:05",
-    href: "/trainer/session/sess-103?direction=interview&format=simulation&view=evaluation",
-  },
-  {
-    id: "sess-102",
-    direction: "sales",
-    title: "Продающий лендинг по формуле PASTOR",
-    formatLabel: "Продающий текст",
-    meta: "EdTech · Продвинутый",
-    score: 64,
-    date: "2 дня назад",
-    href: "/trainer/session/sess-102?direction=sales&methodology=PASTOR&format=copywriting&view=evaluation",
-  },
-  {
-    id: "sess-101",
-    direction: "interview",
-    title: "Поиск ошибок в стратегии кэширования API",
-    formatLabel: "Поиск и исправление ошибок",
-    meta: "Backend · Senior",
-    score: 61,
-    date: "3 дня назад",
-    href: "/trainer/session/sess-101?direction=interview&format=bug_fix&view=evaluation",
-  },
-];
 
 export default function HistoryPage() {
   const [filter, setFilter] = React.useState("all");
+  const [sessions, setSessions] = React.useState<SessionRow[]>([]);
+  const [loading, setLoading] = React.useState(true);
 
-  const filtered = MOCK_HISTORY.filter((item) =>
+  React.useEffect(() => {
+    fetch("/api/sessions")
+      .then((res) => (res.ok ? res.json() : { sessions: [] }))
+      .then((data: { sessions?: SessionRow[] }) => {
+        setSessions(data.sessions ?? []);
+      })
+      .catch(() => {})
+      .finally(() => setLoading(false));
+  }, []);
+
+  const filtered = sessions.filter((item) =>
     filter === "all" ? true : item.direction === filter
   );
 
@@ -76,9 +49,9 @@ export default function HistoryPage() {
           value={filter}
           onChange={setFilter}
           options={[
-            { id: "all", label: "Все сессии", badge: MOCK_HISTORY.length },
-            { id: "sales", label: "Продажи и маркетинг" },
-            { id: "interview", label: "Собеседования" },
+            { id: "all", label: "Все сессии", badge: sessions.length },
+            { id: "SALES", label: "Продажи и маркетинг" },
+            { id: "INTERVIEW", label: "Собеседования" },
           ]}
         />
         <div className="flex items-center gap-2 text-xs text-muted">
@@ -87,54 +60,118 @@ export default function HistoryPage() {
         </div>
       </div>
 
-      <div className="space-y-3">
-        {filtered.map((item) => (
-          <Card
-            key={item.id}
-            className="flex flex-col justify-between gap-4 p-5 sm:flex-row sm:items-center"
-          >
-            <div className="space-y-1.5">
-              <div className="flex flex-wrap items-center gap-2">
-                <Badge variant={item.direction === "sales" ? "accent" : "warm"}>
-                  {item.direction === "sales" ? "Продажи" : "Собеседование"}
-                </Badge>
-                <Badge variant="outline">{item.formatLabel}</Badge>
-                <span className="inline-flex items-center gap-1 text-xs text-muted">
-                  <Calendar className="h-3 w-3" />
-                  {item.date}
-                </span>
-              </div>
-              <h2 className="text-base font-semibold text-ink">{item.title}</h2>
-              <p className="text-xs text-muted">{item.meta}</p>
-            </div>
+      {loading ? (
+        <div className="flex items-center justify-center py-12 text-sm text-muted">
+          <Loader2 className="mr-2 h-4 w-4 animate-spin text-accent" />
+          <span>Загрузка истории тренировок...</span>
+        </div>
+      ) : filtered.length === 0 ? (
+        <Card className="p-8 text-center">
+          <h2 className="text-base font-semibold text-ink">
+            История тренировок пока пуста
+          </h2>
+          <p className="mt-1.5 text-sm text-muted">
+            Выберите направление и проведите первую AI-тренировку — результаты и
+            подробный разбор сохранятся здесь.
+          </p>
+          <div className="mt-5 flex flex-wrap justify-center gap-3">
+            <Link href="/trainer/sales">
+              <Button>Тренажёр продаж</Button>
+            </Link>
+            <Link href="/trainer/interview">
+              <Button variant="outline">Подготовка к собеседованиям</Button>
+            </Link>
+          </div>
+        </Card>
+      ) : (
+        <div className="space-y-3">
+          {filtered.map((item) => {
+            const title =
+              item.direction === "SALES"
+                ? `Продажи · методика ${item.methodology ?? "PAS"}`
+                : `Собеседование · ${item.specialization ?? "Общий профиль"}`;
 
-            <div className="flex items-center justify-between gap-4 sm:justify-end">
-              <div className="text-right">
-                <div className="text-[11px] uppercase tracking-wider text-muted">
-                  Итог
+            const metaParts = [
+              item.sphere,
+              item.clientPersona ? `Клиент: ${item.clientPersona}` : null,
+              `Сложность: ${item.difficulty}`,
+              item.isExamMode ? "Экзамен" : null,
+            ].filter(Boolean);
+
+            const dateStr = new Date(item.createdAt).toLocaleString("ru-RU", {
+              day: "2-digit",
+              month: "short",
+              hour: "2-digit",
+              minute: "2-digit",
+            });
+
+            const href =
+              item.status === "COMPLETED"
+                ? `/trainer/session/${item.id}?view=evaluation`
+                : `/trainer/session/${item.id}`;
+
+            return (
+              <Card
+                key={item.id}
+                className="flex flex-col justify-between gap-4 p-5 sm:flex-row sm:items-center"
+              >
+                <div className="space-y-1.5">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <Badge
+                      variant={item.direction === "SALES" ? "accent" : "warm"}
+                    >
+                      {item.direction === "SALES" ? "Продажи" : "Собеседование"}
+                    </Badge>
+                    <Badge variant="outline">{item.format}</Badge>
+                    <Badge
+                      variant={
+                        item.status === "COMPLETED" ? "success" : "default"
+                      }
+                    >
+                      {item.status === "COMPLETED" ? "Завершена" : "Активна"}
+                    </Badge>
+                    <span className="inline-flex items-center gap-1 text-xs text-muted">
+                      <Calendar className="h-3 w-3" />
+                      {dateStr}
+                    </span>
+                  </div>
+                  <h2 className="text-base font-semibold text-ink">{title}</h2>
+                  <p className="text-xs text-muted">{metaParts.join(" · ")}</p>
                 </div>
-                <div
-                  className={`font-mono text-xl font-bold ${
-                    item.score >= 80
-                      ? "text-success"
-                      : item.score >= 70
-                        ? "text-accent"
-                        : "text-warm"
-                  }`}
-                >
-                  {item.score}/100
+
+                <div className="flex items-center justify-between gap-4 sm:justify-end">
+                  <div className="text-right">
+                    <div className="text-[11px] uppercase tracking-wider text-muted">
+                      Итог
+                    </div>
+                    <div
+                      className={`font-mono text-xl font-bold ${
+                        item.score === null
+                          ? "text-muted"
+                          : item.score >= 80
+                            ? "text-success"
+                            : item.score >= 70
+                              ? "text-accent"
+                              : "text-warm"
+                      }`}
+                    >
+                      {item.score !== null ? `${item.score}/100` : "В процессе"}
+                    </div>
+                  </div>
+                  <Link href={href}>
+                    <Button variant="outline" size="sm">
+                      <span>
+                        {item.status === "COMPLETED" ? "Разбор" : "Продолжить"}
+                      </span>
+                      <ArrowUpRight className="h-4 w-4" />
+                    </Button>
+                  </Link>
                 </div>
-              </div>
-              <Link href={item.href}>
-                <Button variant="outline" size="sm">
-                  <span>Разбор</span>
-                  <ArrowUpRight className="h-4 w-4" />
-                </Button>
-              </Link>
-            </div>
-          </Card>
-        ))}
-      </div>
+              </Card>
+            );
+          })}
+        </div>
+      )}
     </div>
   );
 }

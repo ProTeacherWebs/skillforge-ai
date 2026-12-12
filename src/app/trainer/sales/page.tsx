@@ -2,7 +2,14 @@
 
 import * as React from "react";
 import { useRouter } from "next/navigation";
-import { CheckCircle2, Play, Sparkles, UserCog } from "lucide-react";
+import {
+  AlertCircle,
+  CheckCircle2,
+  Loader2,
+  Play,
+  Sparkles,
+  UserCog,
+} from "lucide-react";
 import {
   BUSINESS_SPHERES,
   CLIENT_PERSONAS,
@@ -10,6 +17,7 @@ import {
   SALES_FORMATS,
   SALES_METHODOLOGIES,
 } from "@/lib/constants";
+import { startTrainingSession } from "@/lib/start-session";
 import { cn } from "@/lib/utils";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -23,6 +31,15 @@ import {
 import { Input, Select, Textarea } from "@/components/ui/input";
 import { Tabs } from "@/components/ui/tabs";
 
+interface SavedScenario {
+  id: string;
+  direction: string;
+  title: string;
+  productOrRole: string;
+  targetAudience: string;
+  context: string;
+}
+
 export default function SalesTrainerPage() {
   const router = useRouter();
   const [methodologyId, setMethodologyId] = React.useState("PAS");
@@ -34,6 +51,23 @@ export default function SalesTrainerPage() {
   const [customProduct, setCustomProduct] = React.useState("");
   const [customAudience, setCustomAudience] = React.useState("");
   const [customContext, setCustomContext] = React.useState("");
+  const [savedScenarios, setSavedScenarios] = React.useState<SavedScenario[]>(
+    []
+  );
+  const [isStarting, setIsStarting] = React.useState(false);
+  const [error, setError] = React.useState<string | null>(null);
+
+  React.useEffect(() => {
+    fetch("/api/scenarios")
+      .then((res) => (res.ok ? res.json() : { scenarios: [] }))
+      .then((data: { scenarios?: SavedScenario[] }) => {
+        const salesOnly = (data.scenarios ?? []).filter(
+          (s) => s.direction === "SALES"
+        );
+        setSavedScenarios(salesOnly);
+      })
+      .catch(() => {});
+  }, []);
 
   const activeMethodology =
     SALES_METHODOLOGIES.find((m) => m.id === methodologyId) ??
@@ -41,21 +75,41 @@ export default function SalesTrainerPage() {
 
   const isDialogFormat = formatId === "simulation" || formatId === "objections";
 
-  const handleStart = () => {
-    const params = new URLSearchParams({
-      direction: "sales",
-      methodology: methodologyId,
-      format: formatId,
-      sphere,
-      difficulty,
-    });
-    if (isDialogFormat) {
-      params.set("persona", personaId);
+  const applySavedScenario = (sc: SavedScenario) => {
+    setCustomProduct(sc.productOrRole);
+    setCustomAudience(sc.targetAudience);
+    setCustomContext(sc.context);
+  };
+
+  const handleStart = async () => {
+    setError(null);
+    setIsStarting(true);
+
+    try {
+      const sessionId = await startTrainingSession({
+        direction: "SALES",
+        format: formatId,
+        methodology: methodologyId,
+        sphere,
+        difficulty,
+        clientPersona: isDialogFormat ? personaId : null,
+        customScenario:
+          scenarioMode === "custom"
+            ? {
+                productOrRole: customProduct.trim() || undefined,
+                targetAudience: customAudience.trim() || undefined,
+                context: customContext.trim() || undefined,
+              }
+            : null,
+      });
+
+      router.push(`/trainer/session/${sessionId}`);
+    } catch (err) {
+      setError(
+        err instanceof Error ? err.message : "Не удалось запустить тренировку"
+      );
+      setIsStarting(false);
     }
-    if (scenarioMode === "custom" && customProduct.trim()) {
-      params.set("product", customProduct.trim());
-    }
-    router.push(`/trainer/session/sales-preview?${params.toString()}`);
   };
 
   return (
@@ -227,6 +281,27 @@ export default function SalesTrainerPage() {
           </CardHeader>
           {scenarioMode === "custom" && (
             <CardContent className="space-y-4">
+              {savedScenarios.length > 0 && (
+                <div className="space-y-2">
+                  <div className="text-xs font-medium text-muted">
+                    Подставить из сохранённых сценариев:
+                  </div>
+                  <div className="flex flex-wrap gap-2">
+                    {savedScenarios.map((sc) => (
+                      <Button
+                        key={sc.id}
+                        type="button"
+                        size="sm"
+                        variant="outline"
+                        onClick={() => applySavedScenario(sc)}
+                      >
+                        {sc.title}
+                      </Button>
+                    ))}
+                  </div>
+                </div>
+              )}
+
               <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
                 <div className="space-y-1.5">
                   <label className="text-xs font-medium text-muted">
@@ -304,9 +379,30 @@ export default function SalesTrainerPage() {
               </p>
             </div>
 
-            <Button size="lg" className="w-full" onClick={handleStart}>
-              <Play className="h-4 w-4" />
-              <span>Начать тренировку</span>
+            {error && (
+              <div className="flex items-start gap-2 rounded-xl border border-danger/30 bg-red-500/10 p-3 text-xs text-danger">
+                <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" />
+                <span>{error}</span>
+              </div>
+            )}
+
+            <Button
+              size="lg"
+              className="w-full"
+              disabled={isStarting}
+              onClick={handleStart}
+            >
+              {isStarting ? (
+                <>
+                  <Loader2 className="h-4 w-4 animate-spin" />
+                  <span>AI готовит задание...</span>
+                </>
+              ) : (
+                <>
+                  <Play className="h-4 w-4" />
+                  <span>Начать тренировку</span>
+                </>
+              )}
             </Button>
           </CardContent>
         </Card>

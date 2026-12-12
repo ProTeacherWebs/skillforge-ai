@@ -1,12 +1,13 @@
 "use client";
 
 import * as React from "react";
-import Link from "next/link";
+import { useRouter } from "next/navigation";
 import {
   AlertCircle,
   ArrowRight,
   BookOpen,
   CheckCircle2,
+  Loader2,
   Search,
   Sparkles,
 } from "lucide-react";
@@ -16,6 +17,7 @@ import {
   type InterviewKnowledgeItem,
   type SalesKnowledgeItem,
 } from "@/lib/knowledge-base";
+import { startTrainingSession } from "@/lib/start-session";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import {
@@ -30,12 +32,15 @@ import { Modal } from "@/components/ui/modal";
 import { Tabs } from "@/components/ui/tabs";
 
 export default function KnowledgePage() {
+  const router = useRouter();
   const [tab, setTab] = React.useState("sales");
   const [search, setSearch] = React.useState("");
   const [selectedSales, setSelectedSales] =
     React.useState<SalesKnowledgeItem | null>(null);
   const [selectedInterview, setSelectedInterview] =
     React.useState<InterviewKnowledgeItem | null>(null);
+  const [startingKey, setStartingKey] = React.useState<string | null>(null);
+  const [error, setError] = React.useState<string | null>(null);
 
   const query = search.trim().toLowerCase();
 
@@ -53,6 +58,46 @@ export default function KnowledgePage() {
       f.name.toLowerCase().includes(query) ||
       f.description.toLowerCase().includes(query)
   );
+
+  const handlePracticeSales = async (methodologyId: string) => {
+    setError(null);
+    setStartingKey(`sales-${methodologyId}`);
+    try {
+      const id = await startTrainingSession({
+        direction: "SALES",
+        format: "simulation",
+        methodology: methodologyId,
+        sphere: "B2B SaaS",
+        difficulty: "intermediate",
+        clientPersona: "skeptical",
+      });
+      router.push(`/trainer/session/${id}`);
+    } catch (err) {
+      setError(
+        err instanceof Error ? err.message : "Не удалось запустить тренировку"
+      );
+      setStartingKey(null);
+    }
+  };
+
+  const handlePracticeInterview = async (formatId: string) => {
+    setError(null);
+    setStartingKey(`interview-${formatId}`);
+    try {
+      const id = await startTrainingSession({
+        direction: "INTERVIEW",
+        format: formatId,
+        specialization: "Frontend (React / Next.js)",
+        difficulty: "middle",
+      });
+      router.push(`/trainer/session/${id}`);
+    } catch (err) {
+      setError(
+        err instanceof Error ? err.message : "Не удалось запустить тренировку"
+      );
+      setStartingKey(null);
+    }
+  };
 
   return (
     <div className="space-y-6">
@@ -84,116 +129,139 @@ export default function KnowledgePage() {
         </div>
       </div>
 
+      {error && (
+        <div className="flex items-start gap-2 rounded-2xl border border-danger/30 bg-red-500/10 p-4 text-xs text-danger">
+          <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" />
+          <span>{error}</span>
+        </div>
+      )}
+
       {tab === "sales" ? (
         <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
-          {filteredSales.map((m) => (
-            <Card key={m.id} className="flex flex-col justify-between">
-              <CardHeader>
-                <div className="flex items-center justify-between gap-2">
-                  <div className="flex items-center gap-2">
-                    <Badge variant="accent" className="font-mono text-xs">
-                      {m.name}
-                    </Badge>
-                    <Badge variant="outline" className="text-[11px]">
-                      {m.category}
-                    </Badge>
+          {filteredSales.map((m) => {
+            const busy = startingKey === `sales-${m.id}`;
+            return (
+              <Card key={m.id} className="flex flex-col justify-between">
+                <CardHeader>
+                  <div className="flex items-center justify-between gap-2">
+                    <div className="flex items-center gap-2">
+                      <Badge variant="accent" className="font-mono text-xs">
+                        {m.name}
+                      </Badge>
+                      <Badge variant="outline" className="text-[11px]">
+                        {m.category}
+                      </Badge>
+                    </div>
+                    <BookOpen className="h-4 w-4 text-muted" />
                   </div>
-                  <BookOpen className="h-4 w-4 text-muted" />
-                </div>
-                <CardTitle className="mt-2">{m.fullName}</CardTitle>
-                <CardDescription>{m.summary}</CardDescription>
-              </CardHeader>
-              <CardContent className="space-y-4">
-                <div className="space-y-1.5">
-                  <div className="text-[11px] font-semibold uppercase tracking-wider text-muted">
-                    Структура этапов
+                  <CardTitle className="mt-2">{m.fullName}</CardTitle>
+                  <CardDescription>{m.summary}</CardDescription>
+                </CardHeader>
+                <CardContent className="space-y-4">
+                  <div className="space-y-1.5">
+                    <div className="text-[11px] font-semibold uppercase tracking-wider text-muted">
+                      Структура этапов
+                    </div>
+                    <ul className="space-y-1">
+                      {m.steps.map((step) => (
+                        <li
+                          key={step}
+                          className="flex items-start gap-2 text-xs text-ink"
+                        >
+                          <CheckCircle2 className="mt-0.5 h-3.5 w-3.5 shrink-0 text-accent" />
+                          <span>{step}</span>
+                        </li>
+                      ))}
+                    </ul>
                   </div>
-                  <ul className="space-y-1">
-                    {m.steps.map((step) => (
-                      <li
-                        key={step}
-                        className="flex items-start gap-2 text-xs text-ink"
-                      >
-                        <CheckCircle2 className="mt-0.5 h-3.5 w-3.5 shrink-0 text-accent" />
-                        <span>{step}</span>
-                      </li>
-                    ))}
-                  </ul>
-                </div>
 
-                <div className="rounded-xl border border-line bg-subtle/50 p-3">
-                  <div className="text-[11px] font-semibold uppercase tracking-wider text-muted">
-                    Сильный пример
+                  <div className="rounded-xl border border-line bg-subtle/50 p-3">
+                    <div className="text-[11px] font-semibold uppercase tracking-wider text-muted">
+                      Сильный пример
+                    </div>
+                    <p className="mt-1 text-xs leading-relaxed text-ink">
+                      «{m.strongExample}»
+                    </p>
                   </div>
-                  <p className="mt-1 text-xs leading-relaxed text-ink">
-                    «{m.strongExample}»
-                  </p>
-                </div>
 
-                <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
-                  <Button
-                    size="sm"
-                    variant="ghost"
-                    onClick={() => setSelectedSales(m)}
-                  >
-                    <span>Теория и разбор ошибок</span>
-                  </Button>
-                  <Link
-                    href={`/trainer/session/kb-${m.id}?direction=sales&methodology=${m.id}`}
-                  >
-                    <Button size="sm" variant="outline">
-                      <span>Отработать</span>
-                      <ArrowRight className="h-3.5 w-3.5" />
+                  <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
+                    <Button
+                      size="sm"
+                      variant="ghost"
+                      onClick={() => setSelectedSales(m)}
+                    >
+                      <span>Теория и разбор ошибок</span>
                     </Button>
-                  </Link>
-                </div>
-              </CardContent>
-            </Card>
-          ))}
+                    <Button
+                      size="sm"
+                      variant="outline"
+                      disabled={startingKey !== null}
+                      onClick={() => handlePracticeSales(m.id)}
+                    >
+                      {busy ? (
+                        <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                      ) : (
+                        <ArrowRight className="h-3.5 w-3.5" />
+                      )}
+                      <span>{busy ? "Запуск..." : "Отработать"}</span>
+                    </Button>
+                  </div>
+                </CardContent>
+              </Card>
+            );
+          })}
         </div>
       ) : (
         <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
-          {filteredInterview.map((fmt) => (
-            <Card key={fmt.id} className="flex flex-col justify-between">
-              <CardHeader>
-                <Badge variant="warm" className="self-start">
-                  Формат интервью
-                </Badge>
-                <CardTitle className="mt-2">{fmt.name}</CardTitle>
-                <CardDescription>{fmt.description}</CardDescription>
-              </CardHeader>
-              <CardContent className="space-y-4">
-                <div className="rounded-xl border border-line bg-subtle/50 p-3.5">
-                  <div className="mb-1.5 text-[11px] font-semibold uppercase tracking-wider text-muted">
-                    Как отвечать на высокий балл
+          {filteredInterview.map((fmt) => {
+            const busy = startingKey === `interview-${fmt.id}`;
+            return (
+              <Card key={fmt.id} className="flex flex-col justify-between">
+                <CardHeader>
+                  <Badge variant="warm" className="self-start">
+                    Формат интервью
+                  </Badge>
+                  <CardTitle className="mt-2">{fmt.name}</CardTitle>
+                  <CardDescription>{fmt.description}</CardDescription>
+                </CardHeader>
+                <CardContent className="space-y-4">
+                  <div className="rounded-xl border border-line bg-subtle/50 p-3.5">
+                    <div className="mb-1.5 text-[11px] font-semibold uppercase tracking-wider text-muted">
+                      Как отвечать на высокий балл
+                    </div>
+                    <ul className="space-y-1.5 text-xs text-ink">
+                      {fmt.tips.map((tip) => (
+                        <li key={tip}>• {tip}</li>
+                      ))}
+                    </ul>
                   </div>
-                  <ul className="space-y-1.5 text-xs text-ink">
-                    {fmt.tips.map((tip) => (
-                      <li key={tip}>• {tip}</li>
-                    ))}
-                  </ul>
-                </div>
 
-                <div className="flex items-center justify-between gap-2">
-                  <Button
-                    size="sm"
-                    variant="ghost"
-                    onClick={() => setSelectedInterview(fmt)}
-                  >
-                    <span>Критерии и примеры</span>
-                  </Button>
-                  <Link
-                    href={`/trainer/session/kb-${fmt.id}?direction=interview&format=${fmt.id}`}
-                  >
-                    <Button size="sm" variant="outline">
-                      <span>Тренировать</span>
-                      <ArrowRight className="h-3.5 w-3.5" />
+                  <div className="flex items-center justify-between gap-2">
+                    <Button
+                      size="sm"
+                      variant="ghost"
+                      onClick={() => setSelectedInterview(fmt)}
+                    >
+                      <span>Критерии и примеры</span>
                     </Button>
-                  </Link>
-                </div>
-              </CardContent>
-            </Card>
-          ))}
+                    <Button
+                      size="sm"
+                      variant="outline"
+                      disabled={startingKey !== null}
+                      onClick={() => handlePracticeInterview(fmt.id)}
+                    >
+                      {busy ? (
+                        <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                      ) : (
+                        <ArrowRight className="h-3.5 w-3.5" />
+                      )}
+                      <span>{busy ? "Запуск..." : "Тренировать"}</span>
+                    </Button>
+                  </div>
+                </CardContent>
+              </Card>
+            );
+          })}
         </div>
       )}
 
@@ -265,14 +333,13 @@ export default function KnowledgePage() {
               <Button variant="ghost" onClick={() => setSelectedSales(null)}>
                 Закрыть
               </Button>
-              <Link
-                href={`/trainer/session/kb-${selectedSales.id}?direction=sales&methodology=${selectedSales.id}`}
+              <Button
+                disabled={startingKey !== null}
+                onClick={() => handlePracticeSales(selectedSales.id)}
               >
-                <Button>
-                  <span>Отработать методику</span>
-                  <ArrowRight className="h-4 w-4" />
-                </Button>
-              </Link>
+                <span>Отработать методику</span>
+                <ArrowRight className="h-4 w-4" />
+              </Button>
             </div>
           </div>
         )}
@@ -333,14 +400,13 @@ export default function KnowledgePage() {
               >
                 Закрыть
               </Button>
-              <Link
-                href={`/trainer/session/kb-${selectedInterview.id}?direction=interview&format=${selectedInterview.id}`}
+              <Button
+                disabled={startingKey !== null}
+                onClick={() => handlePracticeInterview(selectedInterview.id)}
               >
-                <Button>
-                  <span>Запустить тренировку</span>
-                  <ArrowRight className="h-4 w-4" />
-                </Button>
-              </Link>
+                <span>Запустить тренировку</span>
+                <ArrowRight className="h-4 w-4" />
+              </Button>
             </div>
           </div>
         )}

@@ -2,8 +2,16 @@
 
 import * as React from "react";
 import { useRouter } from "next/navigation";
-import { AlertTriangle, Play, ShieldCheck, Timer } from "lucide-react";
-import { DIFFICULTY_LEVELS } from "@/lib/constants";
+import {
+  AlertCircle,
+  AlertTriangle,
+  Loader2,
+  Play,
+  ShieldCheck,
+  Timer,
+} from "lucide-react";
+import { DIFFICULTY_LEVELS, SALES_METHODOLOGIES } from "@/lib/constants";
+import { startTrainingSession } from "@/lib/start-session";
 import { cn } from "@/lib/utils";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -29,15 +37,39 @@ export default function ExamPage() {
   );
   const [difficulty, setDifficulty] = React.useState("advanced");
   const [minutes, setMinutes] = React.useState(20);
+  const [isStarting, setIsStarting] = React.useState(false);
+  const [error, setError] = React.useState<string | null>(null);
 
-  const handleStartExam = () => {
-    const params = new URLSearchParams({
-      direction,
-      difficulty,
-      exam: "1",
-      minutes: String(minutes),
-    });
-    router.push(`/trainer/session/exam-preview?${params.toString()}`);
+  const handleStartExam = async () => {
+    setError(null);
+    setIsStarting(true);
+
+    try {
+      const randomMethodology =
+        SALES_METHODOLOGIES[
+          Math.floor(Math.random() * SALES_METHODOLOGIES.length)
+        ].id;
+
+      const sessionId = await startTrainingSession({
+        direction: direction === "sales" ? "SALES" : "INTERVIEW",
+        format: direction === "sales" ? "objections" : "simulation",
+        methodology: direction === "sales" ? randomMethodology : null,
+        sphere: direction === "sales" ? "B2B SaaS" : null,
+        specialization:
+          direction === "interview" ? "Fullstack / Системный разбор" : null,
+        clientPersona: direction === "sales" ? "skeptical" : null,
+        difficulty,
+        isExamMode: true,
+        timeLimitSec: minutes * 60,
+      });
+
+      router.push(`/trainer/session/${sessionId}`);
+    } catch (err) {
+      setError(
+        err instanceof Error ? err.message : "Не удалось запустить экзамен"
+      );
+      setIsStarting(false);
+    }
   };
 
   return (
@@ -87,8 +119,8 @@ export default function ExamPage() {
                 Продажи и маркетинг
               </div>
               <div className="mt-1 text-xs text-muted">
-                Случайный клиент со сложным возражением и проверка соблюдения
-                методики
+                Случайная методика из 12 и скептичный клиент со сложным
+                возражением
               </div>
             </button>
             <button
@@ -105,7 +137,7 @@ export default function ExamPage() {
                 Техническое / профильное интервью
               </div>
               <div className="mt-1 text-xs text-muted">
-                Комбинация вопросов с уточнениями, кейса и поиска ошибок
+                Симуляция собеседования с жёсткими уточняющими вопросами
               </div>
             </button>
           </div>
@@ -155,14 +187,30 @@ export default function ExamPage() {
             </Select>
           </div>
 
+          {error && (
+            <div className="flex items-start gap-2 rounded-xl border border-danger/30 bg-red-500/10 p-3 text-xs text-danger">
+              <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" />
+              <span>{error}</span>
+            </div>
+          )}
+
           <div className="flex flex-col gap-3 border-t border-line pt-4 sm:flex-row sm:items-center sm:justify-between">
             <div className="flex items-center gap-2 text-xs text-muted">
               <ShieldCheck className="h-4 w-4 text-accent" />
               <span>Результат сохранится в истории и дашборде</span>
             </div>
-            <Button size="lg" onClick={handleStartExam}>
-              <Play className="h-4 w-4" />
-              <span>Начать экзамен</span>
+            <Button size="lg" disabled={isStarting} onClick={handleStartExam}>
+              {isStarting ? (
+                <>
+                  <Loader2 className="h-4 w-4 animate-spin" />
+                  <span>Запуск экзамена...</span>
+                </>
+              ) : (
+                <>
+                  <Play className="h-4 w-4" />
+                  <span>Начать экзамен</span>
+                </>
+              )}
             </Button>
           </div>
         </CardContent>

@@ -56,3 +56,21 @@ export interface EvaluationResult {
   weakTopics: string[];
   suggestedNextLevel: "beginner" | "intermediate" | "advanced" | "expert";
 }
+
+export interface LearningPlanStep {
+  step: number;
+  title: string;
+  description: string;
+  direction: "SALES" | "INTERVIEW";
+  format: string;
+  methodology?: string | null;
+  targetScore: number;
+  status: "done" | "current" | "pending";
+}
+
+export interface GeneratedLearningPlan {
+  summary: string;
+  weakTopics: Array<{ topic: string; area: string; currentScore: number }>;
+  recommendations: string[];
+  roadmapSteps: LearningPlanStep[];
+}

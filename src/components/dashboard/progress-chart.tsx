@@ -13,23 +13,13 @@ import {
 
 const emptySubscribe = () => () => {};
 
-interface ProgressPoint {
+export interface ProgressPoint {
   date: string;
-  sales: number;
-  interview: number;
+  sales: number | null;
+  interview: number | null;
 }
 
-const PROGRESS_DATA: ProgressPoint[] = [
-  { date: "Пн", sales: 64, interview: 58 },
-  { date: "Вт", sales: 71, interview: 63 },
-  { date: "Ср", sales: 69, interview: 72 },
-  { date: "Чт", sales: 78, interview: 75 },
-  { date: "Пт", sales: 82, interview: 79 },
-  { date: "Сб", sales: 85, interview: 84 },
-  { date: "Вс", sales: 88, interview: 86 },
-];
-
-export function ProgressChart() {
+export function ProgressChart({ data }: { data: ProgressPoint[] }) {
   const mounted = React.useSyncExternalStore(
     emptySubscribe,
     () => true,
@@ -44,11 +34,25 @@ export function ProgressChart() {
     );
   }
 
+  if (data.length === 0) {
+    return (
+      <div className="flex h-[260px] w-full flex-col items-center justify-center rounded-xl border border-dashed border-line bg-subtle/30 px-4 text-center">
+        <p className="text-sm font-medium text-ink">
+          Пока нет завершённых тренировок с оценками
+        </p>
+        <p className="mt-1 text-xs text-muted">
+          Завершите первую сессию с оценкой по 100-балльной шкале, чтобы увидеть
+          график динамики прогресса.
+        </p>
+      </div>
+    );
+  }
+
   return (
     <div className="h-[260px] w-full min-w-0">
       <ResponsiveContainer width="100%" height="100%">
         <AreaChart
-          data={PROGRESS_DATA}
+          data={data}
           margin={{ top: 10, right: 12, left: -16, bottom: 0 }}
         >
           <defs>
@@ -73,7 +77,7 @@ export function ProgressChart() {
             tick={{ fill: "var(--text-secondary)", fontSize: 12 }}
           />
           <YAxis
-            domain={[40, 100]}
+            domain={[0, 100]}
             tickLine={false}
             axisLine={false}
             tick={{ fill: "var(--text-secondary)", fontSize: 12 }}
@@ -93,6 +97,7 @@ export function ProgressChart() {
             name="Продажи и маркетинг"
             stroke="#0F766E"
             strokeWidth={2.2}
+            connectNulls
             fill="url(#salesGrad)"
           />
           <Area
@@ -101,6 +106,7 @@ export function ProgressChart() {
             name="Собеседования"
             stroke="#D97706"
             strokeWidth={2.2}
+            connectNulls
             fill="url(#interviewGrad)"
           />
         </AreaChart>

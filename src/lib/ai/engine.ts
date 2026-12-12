@@ -9,6 +9,7 @@ import {
 import type {
   DialogTurnResult,
   EvaluationResult,
+  GeneratedLearningPlan,
   InitialTaskResult,
   SessionConfigInput,
 } from "@/lib/ai/types";
@@ -205,4 +206,105 @@ export function computeAdaptiveLevel(
     return ORDERED_LEVELS[idx - 1];
   }
   return mappedCurrent;
+}
+
+export interface CompletedSessionSummary {
+  direction: string;
+  format: string;
+  methodology: string | null;
+  specialization: string | null;
+  score: number | null;
+  weakTopics: string[];
+}
+
+export async function generateLearningPlan(
+  userLevel: string,
+  completedSessionsSummary: CompletedSessionSummary[]
+): Promise<GeneratedLearningPlan> {
+  const systemInstruction = `Ты — персональный методист и карьерный коуч SkillForge AI. Отвечай строго на русском языке.
+Твоя задача — составить практический пошаговый план развития навыков (4–5 этапов) на основе текущего уровня пользователя и истории его тренировок.`;
+
+  const historyText =
+    completedSessionsSummary.length > 0
+      ? completedSessionsSummary
+          .map(
+            (s, i) =>
+              `${i + 1}. Направление: ${s.direction}, формат: ${s.format}, методика/спец.: ${s.methodology ?? s.specialization ?? "общая"}, балл: ${s.score ?? "нет"}/100, слабые темы: ${s.weakTopics.join(", ") || "не выявлены"}`
+          )
+          .join("\n")
+      : "Завершённых тренировок пока нет. Составь стартовый сбалансированный трек по продажам и собеседованиям.";
+
+  const prompt = `Текущий адаптивный уровень пользователя: ${userLevel}.
+Завершённые сессии:
+${historyText}
+
+Доступные форматы для SALES: simulation, objections, copywriting, presentation (методики: PAS, AIDA, BAB, 4P, 4U, FAB, ACCA, PASTOR, QUEST, SLAP, STAR, HSO).
+Доступные форматы для INTERVIEW: free_answer, quiz, simulation, case_study, bug_fix.
+
+Верни строго JSON без пояснений:
+{
+  "summary": "Краткое резюме текущего профиля и фокуса обучения (2 предложения)",
+  "weakTopics": [
+    { "topic": "Название слабой темы", "area": "Продажи" | "Собеседования", "currentScore": число от 0 до 100 }
+  ],
+  "recommendations": ["Практическая рекомендация 1", "Практическая рекомендация 2", "Практическая рекомендация 3"],
+  "roadmapSteps": [
+    {
+      "step": 1,
+      "title": "Короткое название этапа",
+      "description": "Что конкретно отработать и на что обратить внимание",
+      "direction": "SALES" | "INTERVIEW",
+      "format": "один из допустимых форматов",
+      "methodology": "PAS" | null,
+      "targetScore": 80,
+      "status": "current" | "pending"
+    }
+  ]
+}`;
+
+  const raw = await generateStructuredJson<Partial<GeneratedLearningPlan>>({
+    systemInstruction,
+    prompt,
+    temperature: 0.5,
+  });
+
+  const roadmapSteps = Array.isArray(raw.roadmapSteps)
+    ? raw.roadmapSteps.map((st, index) => ({
+        step: typeof st.step === "number" ? st.step : index + 1,
+        title: String(st.title || `Этап ${index + 1}`),
+        description: String(st.description || "Практическая тренировка"),
+        direction:
+          st.direction === "INTERVIEW"
+            ? ("INTERVIEW" as const)
+            : ("SALES" as const),
+        format: String(
+          st.format || (st.direction === "INTERVIEW" ? "simulation" : "objections")
+        ),
+        methodology: st.methodology ? String(st.methodology) : null,
+        targetScore: clampScore(st.targetScore, 80),
+        status:
+          st.status === "done" || st.status === "current"
+            ? st.status
+            : index === 0
+              ? ("current" as const)
+              : ("pending" as const),
+      }))
+    : [];
+
+  return {
+    summary:
+      raw.summary?.trim() ||
+      "План составлен на основе вашего текущего профиля и динамики результатов.",
+    weakTopics: Array.isArray(raw.weakTopics)
+      ? raw.weakTopics.map((wt) => ({
+          topic: String(wt.topic || "Ключевой навык"),
+          area: String(wt.area || "Общее"),
+          currentScore: clampScore(wt.currentScore, 60),
+        }))
+      : [],
+    recommendations: Array.isArray(raw.recommendations)
+      ? raw.recommendations.map(String)
+      : [],
+    roadmapSteps,
+  };
 }
