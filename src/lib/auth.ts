@@ -1,6 +1,7 @@
 import { cookies } from "next/headers";
 import bcrypt from "bcryptjs";
 import { jwtVerify, SignJWT } from "jose";
+import { getPrisma, isDatabaseConfigured } from "@/lib/db";
 
 export const SESSION_COOKIE_NAME = "sf_session";
 const SESSION_MAX_AGE_SEC = 60 * 60 * 24 * 14; // 14 дней
@@ -88,4 +89,54 @@ export async function getSessionUser(): Promise<SessionUser | null> {
   const token = cookieStore.get(SESSION_COOKIE_NAME)?.value;
   if (!token) return null;
   return verifySessionToken(token);
+}
+
+export async function getOrCreateSessionUser(): Promise<SessionUser> {
+  const existing = await getSessionUser();
+
+  if (!isDatabaseConfigured()) {
+    if (existing) return existing;
+    const guest: SessionUser = {
+      id: `guest_${crypto.randomUUID().slice(0, 8)}`,
+      name: "Гость (Демо)",
+      email: null,
+      isGuest: true,
+      currentLevel: "middle",
+    };
+    await createSessionCookie(guest);
+    return guest;
+  }
+
+  const prisma = getPrisma();
+
+  if (existing) {
+    const dbUser = await prisma.user.findUnique({ where: { id: existing.id } });
+    if (dbUser) {
+      return {
+        id: dbUser.id,
+        name: dbUser.name,
+        email: dbUser.email,
+        isGuest: dbUser.isGuest,
+        currentLevel: dbUser.currentLevel,
+      };
+    }
+  }
+
+  const created = await prisma.user.create({
+    data: {
+      name: "Гость (Демо)",
+      isGuest: true,
+      currentLevel: "middle",
+    },
+  });
+
+  const sessionUser: SessionUser = {
+    id: created.id,
+    name: created.name,
+    email: null,
+    isGuest: true,
+    currentLevel: created.currentLevel,
+  };
+  await createSessionCookie(sessionUser);
+  return sessionUser;
 }
