@@ -1,0 +1,116 @@
+generator client {
+  provider = "prisma-client"
+  output   = "../src/generated/prisma"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+model User {
+  id             String            @id @default(cuid())
+  email          String?           @unique
+  name           String
+  passwordHash   String?
+  telegramId     String?           @unique
+  currentLevel   String            @default("middle")
+  isGuest        Boolean           @default(false)
+  createdAt      DateTime          @default(now())
+  updatedAt      DateTime          @updatedAt
+
+  sessions       TrainingSession[]
+  scenarios      CustomScenario[]
+  learningPlan   LearningPlan?
+  telegramStates TelegramState[]
+}
+
+model TrainingSession {
+  id             String           @id @default(cuid())
+  userId         String
+  direction      String           // "SALES" | "INTERVIEW"
+  format         String
+  methodology    String?
+  sphere         String?
+  specialization String?
+  difficulty     String
+  clientPersona  String?
+  isExamMode     Boolean          @default(false)
+  timeLimitSec   Int?
+  status         String           @default("ACTIVE") // "ACTIVE" | "COMPLETED"
+  score          Int?
+  evaluationJson Json?
+  contextSummary String?
+  createdAt      DateTime         @default(now())
+  completedAt    DateTime?
+
+  user           User             @relation(fields: [userId], references: [id], onDelete: Cascade)
+  messages       SessionMessage[]
+
+  @@index([userId, createdAt])
+}
+
+model SessionMessage {
+  id        String          @id @default(cuid())
+  sessionId String
+  role      String          // "SYSTEM" | "AI" | "USER"
+  content   String
+  inputType String          @default("TEXT") // "TEXT" | "VOICE"
+  stepScore Int?
+  feedback  String?
+  createdAt DateTime        @default(now())
+
+  session   TrainingSession @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+
+  @@index([sessionId, createdAt])
+}
+
+model CustomScenario {
+  id             String   @id @default(cuid())
+  userId         String
+  direction      String   // "SALES" | "INTERVIEW"
+  title          String
+  productOrRole  String
+  targetAudience String
+  context        String
+  jobDescription String?
+  createdAt      DateTime @default(now())
+
+  user           User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, createdAt])
+}
+
+model LearningPlan {
+  id                  String   @id @default(cuid())
+  userId              String   @unique
+  weakTopicsJson      Json
+  recommendationsJson Json
+  roadmapStepsJson    Json
+  updatedAt           DateTime @updatedAt
+
+  user                User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+}
+
+model ResumeGapToken {
+  id              String   @id @default(cuid())
+  shortCode       String   @unique
+  jobTitle        String
+  matchPercentage Int
+  missingSkills   String[]
+  jobDescription  String
+  usedByUserId    String?
+  createdAt       DateTime @default(now())
+}
+
+model TelegramState {
+  chatId            String   @id
+  userId            String?
+  currentStep       String   @default("MENU")
+  selectedDirection String?
+  selectedSkill     String?
+  activeSessionId   String?
+  payloadJson       Json?
+  updatedAt         DateTime @updatedAt
+
+  user              User?    @relation(fields: [userId], references: [id], onDelete: SetNull)
+}

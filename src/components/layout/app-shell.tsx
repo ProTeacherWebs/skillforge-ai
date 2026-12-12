@@ -2,7 +2,7 @@
 
 import * as React from "react";
 import Link from "next/link";
-import { usePathname } from "next/navigation";
+import { usePathname, useRouter } from "next/navigation";
 import {
   BookOpen,
   Briefcase,
@@ -10,6 +10,8 @@ import {
   FilePlus2,
   History,
   LayoutDashboard,
+  LogIn,
+  LogOut,
   Menu,
   MessageSquareText,
   Send,
@@ -20,7 +22,9 @@ import {
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
 import { ThemeToggle } from "@/components/layout/theme-toggle";
+import type { SessionUser } from "@/lib/auth";
 
 interface NavItem {
   href: string;
@@ -105,7 +109,35 @@ const PAGE_TITLES: Array<{ match: string; title: string; subtitle: string }> = [
 
 export function AppShell({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
+  const router = useRouter();
   const [mobileOpen, setMobileOpen] = React.useState(false);
+  const [user, setUser] = React.useState<SessionUser | null>(null);
+
+  React.useEffect(() => {
+    if (pathname === "/login") return;
+    let active = true;
+    fetch("/api/auth/me")
+      .then((res) => (res.ok ? res.json() : { user: null }))
+      .then((data: { user?: SessionUser | null }) => {
+        if (active) setUser(data.user ?? null);
+      })
+      .catch(() => {
+        if (active) setUser(null);
+      });
+    return () => {
+      active = false;
+    };
+  }, [pathname]);
+
+  if (pathname === "/login") {
+    return <>{children}</>;
+  }
+
+  const handleLogout = async () => {
+    await fetch("/api/auth/logout", { method: "POST" });
+    setUser(null);
+    router.refresh();
+  };
 
   const currentPage =
     PAGE_TITLES.find((item) =>
@@ -238,12 +270,34 @@ export function AppShell({ children }: { children: React.ReactNode }) {
               <Badge variant="outline" className="hidden sm:inline-flex gap-1.5 py-1">
                 <TrendingUp className="h-3.5 w-3.5 text-accent" />
                 <span>Адаптивный уровень:</span>
-                <span className="font-mono font-semibold text-ink">Middle+</span>
+                <span className="font-mono font-semibold uppercase text-ink">
+                  {user?.currentLevel ?? "Middle+"}
+                </span>
               </Badge>
-              <div className="hidden md:flex items-center gap-2 rounded-xl border border-line bg-subtle/50 px-3 py-1.5 text-xs font-medium text-ink">
-                <UserCheck className="h-3.5 w-3.5 text-accent" />
-                <span>Демо-профиль</span>
-              </div>
+              {user ? (
+                <div className="flex items-center gap-2">
+                  <div className="hidden md:flex items-center gap-2 rounded-xl border border-line bg-subtle/50 px-3 py-1.5 text-xs font-medium text-ink">
+                    <UserCheck className="h-3.5 w-3.5 text-accent" />
+                    <span>{user.name}</span>
+                  </div>
+                  <Button
+                    variant="ghost"
+                    size="sm"
+                    onClick={handleLogout}
+                    title="Выйти"
+                  >
+                    <LogOut className="h-4 w-4" />
+                    <span className="hidden sm:inline">Выйти</span>
+                  </Button>
+                </div>
+              ) : (
+                <Link href="/login">
+                  <Button variant="outline" size="sm">
+                    <LogIn className="h-4 w-4" />
+                    <span>Войти</span>
+                  </Button>
+                </Link>
+              )}
               <ThemeToggle />
             </div>
           </div>
