@@ -228,3 +228,75 @@ export async function generateStructuredJson<T>({
     throw new AiProviderError(`Gemini JSON: ${msg}`);
   }
 }
+
+export async function transcribeAudioBuffer(
+  audioBuffer: Buffer,
+  mimeType = "audio/ogg"
+): Promise<string> {
+  if (isGroqConfigured()) {
+    const apiKey = process.env.GROQ_API_KEY!.trim();
+    const form = new FormData();
+    const bytes = new Uint8Array(audioBuffer);
+    const blob = new Blob([bytes], { type: mimeType });
+    form.append("file", blob, "voice.ogg");
+    form.append("model", "whisper-large-v3-turbo");
+    form.append("language", "ru");
+
+    const res = await fetch(
+      "https://api.groq.com/openai/v1/audio/transcriptions",
+      {
+        method: "POST",
+        headers: {
+          Authorization: `Bearer ${apiKey}`,
+        },
+        body: form,
+      }
+    );
+
+    const data = (await res.json().catch(() => ({}))) as {
+      text?: string;
+      error?: { message?: string };
+    };
+
+    if (!res.ok || !data.text?.trim()) {
+      throw new AiProviderError(
+        data.error?.message || "Не удалось распознать голосовое сообщение (Groq)"
+      );
+    }
+
+    return data.text.trim();
+  }
+
+  if (isGeminiConfigured()) {
+    const ai = getGeminiClient();
+    const response = await ai.models.generateContent({
+      model: getGeminiModel(),
+      contents: [
+        {
+          role: "user",
+          parts: [
+            {
+              text: "Точно расшифруй это голосовое сообщение в текст на русском языке. Верни только расшифрованный текст без пояснений.",
+            },
+            {
+              inlineData: {
+                mimeType,
+                data: audioBuffer.toString("base64"),
+              },
+            },
+          ],
+        },
+      ],
+    });
+
+    const text = response.text?.trim();
+    if (!text) {
+      throw new AiProviderError(
+        "Не удалось распознать голосовое сообщение (Gemini)"
+      );
+    }
+    return text;
+  }
+
+  throw new AiConfigError();
+}

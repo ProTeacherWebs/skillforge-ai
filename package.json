@@ -11,7 +11,8 @@
     "db:generate": "prisma generate",
     "db:push": "prisma db push",
     "db:migrate": "prisma migrate dev",
-    "postinstall": "prisma generate"
+    "postinstall": "prisma generate",
+    "bot:dev": "tsx scripts/telegram-polling.ts"
   },
   "dependencies": {
     "@google/genai": "^3.9.0",
@@ -20,6 +21,7 @@
     "bcryptjs": "^3.0.3",
     "clsx": "^2.1.1",
     "dotenv": "^18.0.10",
+    "grammy": "^1.48.0",
     "jose": "^6.3.1",
     "lucide-react": "^1.91.0",
     "next": "^16.5.1",
@@ -43,6 +45,7 @@
     "prettier": "^3.10.2",
     "prisma": "^7.10.1",
     "tailwindcss": "^4.3.5",
+    "tsx": "^4.23.15",
     "typescript": "^6.0.3"
   }
 }
