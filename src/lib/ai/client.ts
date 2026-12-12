@@ -1,8 +1,10 @@
 import { GoogleGenAI } from "@google/genai";
 
+export type AiProviderName = "groq" | "gemini";
+
 export class AiConfigError extends Error {
   constructor(
-    message = "GEMINI_API_KEY не настроен на сервере. Добавьте ключ в файл .env."
+    message = "Не настроен API-ключ AI на сервере. Добавьте GROQ_API_KEY или GEMINI_API_KEY в файл .env."
   ) {
     super(message);
     this.name = "AiConfigError";
@@ -10,23 +12,52 @@ export class AiConfigError extends Error {
 }
 
 export class AiProviderError extends Error {
-  constructor(message = "Ошибка обращения к Gemini API") {
+  constructor(message = "Ошибка обращения к AI-провайдеру") {
     super(message);
     this.name = "AiProviderError";
   }
 }
 
-export function isAiConfigured(): boolean {
+export function isGroqConfigured(): boolean {
+  const key = process.env.GROQ_API_KEY?.trim();
+  return Boolean(key && key.length > 10);
+}
+
+export function isGeminiConfigured(): boolean {
   const key = process.env.GEMINI_API_KEY?.trim();
   return Boolean(key && key.length > 10);
+}
+
+export function getGroqModel(): string {
+  return process.env.GROQ_MODEL?.trim() || "openai/gpt-oss-120b";
 }
 
 export function getGeminiModel(): string {
   return process.env.GEMINI_MODEL?.trim() || "gemini-2.5-flash";
 }
 
-function getAiClient(): GoogleGenAI {
-  if (!isAiConfigured()) {
+export function getActiveAiProvider(): AiProviderName | null {
+  const preferred = process.env.AI_PROVIDER?.trim().toLowerCase();
+
+  if (preferred === "groq") {
+    return isGroqConfigured() ? "groq" : null;
+  }
+  if (preferred === "gemini") {
+    return isGeminiConfigured() ? "gemini" : null;
+  }
+
+  // "auto" или не указано: используем доступный ключ (приоритет у Groq, если задан, либо Gemini)
+  if (isGroqConfigured()) return "groq";
+  if (isGeminiConfigured()) return "gemini";
+  return null;
+}
+
+export function isAiConfigured(): boolean {
+  return getActiveAiProvider() !== null;
+}
+
+function getGeminiClient(): GoogleGenAI {
+  if (!isGeminiConfigured()) {
     throw new AiConfigError();
   }
   return new GoogleGenAI({ apiKey: process.env.GEMINI_API_KEY!.trim() });
@@ -49,12 +80,72 @@ export interface GenerateOptions {
   temperature?: number;
 }
 
+interface GroqChatResponse {
+  choices?: Array<{
+    message?: {
+      content?: string | null;
+    };
+  }>;
+  error?: {
+    message?: string;
+  };
+}
+
+async function callGroq(
+  options: GenerateOptions,
+  jsonMode: boolean
+): Promise<string> {
+  const apiKey = process.env.GROQ_API_KEY?.trim();
+  if (!apiKey) {
+    throw new AiConfigError();
+  }
+
+  const res = await fetch("https://api.groq.com/openai/v1/chat/completions", {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+      Authorization: `Bearer ${apiKey}`,
+    },
+    body: JSON.stringify({
+      model: getGroqModel(),
+      messages: [
+        { role: "system", content: options.systemInstruction },
+        { role: "user", content: options.prompt },
+      ],
+      temperature: options.temperature ?? 0.7,
+      ...(jsonMode ? { response_format: { type: "json_object" } } : {}),
+    }),
+  });
+
+  const data = (await res.json().catch(() => ({}))) as GroqChatResponse;
+  if (!res.ok) {
+    const errMsg =
+      data.error?.message || `HTTP ${res.status} от Groq API`;
+    throw new AiProviderError(`Groq API: ${errMsg}`);
+  }
+
+  const text = data.choices?.[0]?.message?.content?.trim();
+  if (!text) {
+    throw new AiProviderError("Groq API вернул пустой ответ");
+  }
+  return text;
+}
+
 export async function generateText({
   systemInstruction,
   prompt,
   temperature = 0.7,
 }: GenerateOptions): Promise<string> {
-  const ai = getAiClient();
+  const provider = getActiveAiProvider();
+  if (!provider) {
+    throw new AiConfigError();
+  }
+
+  if (provider === "groq") {
+    return callGroq({ systemInstruction, prompt, temperature }, false);
+  }
+
+  const ai = getGeminiClient();
   try {
     const response = await ai.models.generateContent({
       model: getGeminiModel(),
@@ -85,7 +176,31 @@ export async function generateStructuredJson<T>({
   prompt,
   temperature = 0.5,
 }: GenerateOptions): Promise<T> {
-  const ai = getAiClient();
+  const provider = getActiveAiProvider();
+  if (!provider) {
+    throw new AiConfigError();
+  }
+
+  if (provider === "groq") {
+    try {
+      const rawText = await callGroq(
+        { systemInstruction, prompt, temperature },
+        true
+      );
+      return JSON.parse(stripJsonFences(rawText)) as T;
+    } catch (error) {
+      if (error instanceof AiConfigError || error instanceof AiProviderError) {
+        throw error;
+      }
+      const msg =
+        error instanceof Error
+          ? error.message
+          : "Ошибка обработки JSON-ответа Groq";
+      throw new AiProviderError(`Groq JSON: ${msg}`);
+    }
+  }
+
+  const ai = getGeminiClient();
   try {
     const response = await ai.models.generateContent({
       model: getGeminiModel(),
